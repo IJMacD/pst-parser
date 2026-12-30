@@ -8,26 +8,26 @@ export class SubnodeLeafBlock extends InternalBlock {
      * @param {DataView} dv
      * @param {number} dataSize
      */
-    constructor (dv, dataSize) {
+    constructor(dv, dataSize) {
         super(dv, dataSize);
 
         this.#dv = dv;
     }
 
     /**
-     * @param {number} n
+     * @param {number} n Get the n-th entry (0-based)
      */
-    getEntry (n) {
+    getChildEntry(n) {
         const begin = this.#dv.byteOffset + 8 + n * 24;
         const dv = new DataView(this.#dv.buffer, begin, 24);
         return new SubnodeLeafEntry(dv);
     }
 
-    getAllEntries () {
+    getAllEntries() {
         const out = [];
 
         for (let i = 0; i < this.cEnt; i++) {
-            out.push(this.getEntry(i));
+            out.push(this.getChildEntry(i));
         }
 
         return out;

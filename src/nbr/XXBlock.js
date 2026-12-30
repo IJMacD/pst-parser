@@ -7,16 +7,19 @@ export class XXBlock extends InternalBlock {
      * @param {DataView} dv
      * @param {number} dataSize
      */
-    constructor (dv, dataSize) {
+    constructor(dv, dataSize) {
         super(dv, dataSize);
 
         this.#dv = dv;
     }
 
     /**
-     * @param {number} n
+     * Gets the BID for the n-th child of this XXBlock. Children of XXBlocks
+     * should be XBlocks.
+     * @param {number} n Get the n-th child block ID (0-based)
+     * @returns {bigint}
      */
-    getBID (n) {
+    getChildBID(n) {
         return this.#dv.getBigUint64(8 + 8 * n, true);
     }
 }

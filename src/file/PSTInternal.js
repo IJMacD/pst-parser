@@ -60,26 +60,42 @@ export class PSTInternal {
 
     static #PST_MAGIC = "!BDN";
 
-    static #PST_CLIENT_MAGIC = 0x4D53; // "MS"
-    static #OST_CLIENT_MAGIC = 0x4F53; // "OS"
+    static #PST_CLIENT_MAGIC = 0x4d53; // "MS"
+    static #OST_CLIENT_MAGIC = 0x4f53; // "OS"
 
     static #VER_OST_2013 = 36;
 
-    get cryptMethod() { return this.#header.bCryptMethod; }
+    get cryptMethod() {
+        return this.#header.bCryptMethod;
+    }
 
-    get nextBID() { return this.#header.bidNextB; }
+    get nextBID() {
+        return this.#header.bidNextB;
+    }
 
-    get nextPage() { return this.#header.bidNextP; }
+    get nextPage() {
+        return this.#header.bidNextP;
+    }
 
-    get modificationCount() { return this.#header.dwUnique; }
+    get modificationCount() {
+        return this.#header.dwUnique;
+    }
 
-    get fileSize() { return this.#header.root.ibFileEof; }
+    get fileSize() {
+        return this.#header.root.ibFileEof;
+    }
 
-    get freeSpace() { return this.#header.root.cbAMapFree; }
+    get freeSpace() {
+        return this.#header.root.cbAMapFree;
+    }
 
-    get freePageSpace() { return this.#header.root.cbPMapFree; }
+    get freePageSpace() {
+        return this.#header.root.cbPMapFree;
+    }
 
-    get aMapValid() { return Boolean(this.#header.root.fAMapValid); }
+    get aMapValid() {
+        return Boolean(this.#header.root.fAMapValid);
+    }
 
     get aMapPageCount() {
         const fileSize = parseInt(this.#header.root.ibFileEof.toString());
@@ -88,17 +104,25 @@ export class PSTInternal {
 
     get pMapPageCount() {
         const fileSize = parseInt(this.#header.root.ibFileEof.toString());
-        return Math.ceil((fileSize - PMapPage.IB_INITIAL) / PMapPage.IB_INTERVAL);
+        return Math.ceil(
+            (fileSize - PMapPage.IB_INITIAL) / PMapPage.IB_INTERVAL,
+        );
     }
 
     get fMapPageCount() {
         const fileSize = parseInt(this.#header.root.ibFileEof.toString());
-        return Math.abs(Math.ceil((fileSize - FMapPage.IB_INITIAL) / FMapPage.IB_INTERVAL));
+        return Math.abs(
+            Math.ceil((fileSize - FMapPage.IB_INITIAL) / FMapPage.IB_INTERVAL),
+        );
     }
 
     get fpMapPageCount() {
         const fileSize = parseInt(this.#header.root.ibFileEof.toString());
-        return Math.abs(Math.ceil((fileSize - FPMapPage.IB_INITIAL) / FPMapPage.IB_INTERVAL));
+        return Math.abs(
+            Math.ceil(
+                (fileSize - FPMapPage.IB_INITIAL) / FPMapPage.IB_INTERVAL,
+            ),
+        );
     }
 
     /**
@@ -118,8 +142,10 @@ export class PSTInternal {
             throw Error("Does not look like a PST file");
         }
 
-        if (this.#header.wMagicClient !== PSTInternal.#OST_CLIENT_MAGIC &&
-            this.#header.wMagicClient !== PSTInternal.#PST_CLIENT_MAGIC) {
+        if (
+            this.#header.wMagicClient !== PSTInternal.#OST_CLIENT_MAGIC &&
+            this.#header.wMagicClient !== PSTInternal.#PST_CLIENT_MAGIC
+        ) {
             throw Error("Does not look like a PST file. Not supported.");
         }
 
@@ -134,13 +160,13 @@ export class PSTInternal {
         const nbtIb = parseInt(this.#header.root.BREFNBT.ib.toString());
         const bbtIb = parseInt(this.#header.root.BREFBBT.ib.toString());
 
-        this.#rootNBTPage = isOST2013 ?
-            new BTPage2013(this.getDataView(nbtIb, 4096), nbtIb) :
-            new BTPage(this.getPageDataView(nbtIb), nbtIb);
+        this.#rootNBTPage = isOST2013
+            ? new BTPage2013(this.getDataView(nbtIb, 4096), nbtIb)
+            : new BTPage(this.getPageDataView(nbtIb), nbtIb);
 
-        this.#rootBBTPage = isOST2013 ?
-            new BTPage2013(this.getDataView(bbtIb, 4096), bbtIb) :
-            new BTPage(this.getPageDataView(bbtIb), bbtIb);
+        this.#rootBBTPage = isOST2013
+            ? new BTPage2013(this.getDataView(bbtIb, 4096), bbtIb)
+            : new BTPage(this.getPageDataView(bbtIb), bbtIb);
     }
 
     /**
@@ -156,9 +182,9 @@ export class PSTInternal {
      * @param {number|bigint} ib
      */
     getPageDataView(ib) {
-        return this.#header.wVer === PSTInternal.#VER_OST_2013 ?
-            this.getDataView(ib, 4096) :
-            this.getDataView(ib, 512);
+        return this.#header.wVer === PSTInternal.#VER_OST_2013
+            ? this.getDataView(ib, 4096)
+            : this.getDataView(ib, 512);
     }
 
     /**
@@ -267,13 +293,13 @@ export class PSTInternal {
 
         if (fileSize < FPMapPage.IB_INITIAL) return this.#header.rgbFP;
 
-        const fMapCount = this.fMapPageCount;
+        const fpMapCount = this.fpMapPageCount;
 
-        const buffer = new ArrayBuffer(128 + fMapCount * 496);
+        const buffer = new ArrayBuffer(128 + fpMapCount * 496);
 
         copyBuffer(new DataView(buffer, 0, 128), this.#header.rgbFP);
 
-        for (let i = 0; i < fMapCount; i++) {
+        for (let i = 0; i < fpMapCount; i++) {
             const fMapPage = this.getFPMapPage(i);
 
             const dv = fMapPage.getMap();
@@ -304,21 +330,23 @@ export class PSTInternal {
      */
     getAllNodeKeysOfType(nidType) {
         const nodeKeys = this.#rootNBTPage.getAllKeys();
-        return nodeKeys.filter(nid => getNIDType(nid) === nidType);
+        return nodeKeys.filter((nid) => getNIDType(nid) === nidType);
     }
 
     /**
      *
      */
     getAllNodes() {
-        return this.getAllNodeKeys().map(nid => this.getNode(nid));
+        return this.getAllNodeKeys().map((nid) => this.getNode(nid));
     }
 
     /**
      * @param {number} nidType
      */
     getAllNodesOfType(nidType) {
-        return this.getAllNodeKeysOfType(nidType).map(nid => this.getNode(nid));
+        return this.getAllNodeKeysOfType(nidType).map((nid) =>
+            this.getNode(nid),
+        );
     }
 
     /**
@@ -336,18 +364,14 @@ export class PSTInternal {
 
                 if (b.bType === 0x01 && b.cLevel === 1) {
                     return new XBlock(dv, entry.cb);
-                }
-                else if (b.bType === 0x01 && b.cLevel === 2) {
+                } else if (b.bType === 0x01 && b.cLevel === 2) {
                     return new XXBlock(dv, entry.cb);
-                }
-                else if (b.bType === 0x02 && b.cLevel === 0) {
+                } else if (b.bType === 0x02 && b.cLevel === 0) {
                     return new SubnodeLeafBlock(dv, entry.cb);
-                }
-                else if (b.bType === 0x02 && b.cLevel > 0) {
+                } else if (b.bType === 0x02 && b.cLevel > 0) {
                     return new SubnodeIntermediateBlock(dv, entry.cb);
                 }
-            }
-            else {
+            } else {
                 return new DataBlock(dv, entry.cb);
             }
         }
@@ -356,11 +380,17 @@ export class PSTInternal {
     }
 
     /**
+     * Gets data for a block. If the block referenced by `bid` is a DataBlock
+     * then the data will be a single block of data.
+     * If the data is obfuscated then it is de-obfuscated before it is returned.
+     * If the block is an XBlock then the data is copied contiguously and
+     * the return value contains an index to the start of each block.
      * @param {bigint} bid
-     * @param {DataView} [target]
+     * @param {DataView} [target] DataView of buffer to write data to. Optional.
+     * If no target is specified, create a new ArrayBuffer on the fly.
      * @returns {{data: DataView, blockOffsets: number[] }}
      */
-    getBlockData(bid, target) {
+    #getBlockData(bid, target) {
         const block = this.getBlock(bid);
 
         if (!block) {
@@ -368,7 +398,6 @@ export class PSTInternal {
         }
 
         if (block instanceof DataBlock) {
-
             if (this.#header.bCryptMethod === 1) {
                 const data = block.data;
 
@@ -395,8 +424,14 @@ export class PSTInternal {
                 // into the dataView our caller wants.
                 const { buffer, byteOffset, byteLength } = block.data;
                 const source = new Uint8Array(buffer, byteOffset, byteLength);
-                const dest = new Uint8Array(target.buffer, target.byteOffset, target.byteLength);
+                const dest = new Uint8Array(
+                    target.buffer,
+                    target.byteOffset,
+                    target.byteLength,
+                );
                 dest.set(source);
+
+                return { data: target, blockOffsets: [0] };
             }
 
             return { data: block.data, blockOffsets: [0] };
@@ -407,7 +442,7 @@ export class PSTInternal {
             let totalSize = 0;
 
             for (let i = 0; i < block.cEnt; i++) {
-                const dataBid = block.getBID(i);
+                const dataBid = block.getChildBID(i);
                 const dataBlock = this.getBlock(dataBid);
                 if (!(dataBlock instanceof DataBlock)) {
                     throw Error("Unexpected Block type as child of XBlock");
@@ -426,7 +461,10 @@ export class PSTInternal {
                     throw Error("Unexpected Block type as child of XBlock");
                 }
                 const dataSize = dataBlock.dataSize;
-                this.getBlockData(dataBid, new DataView(out, offset, dataSize));
+                this.#getBlockData(
+                    dataBid,
+                    new DataView(out, offset, dataSize),
+                );
                 blockOffsets.push(offset);
                 offset += dataSize;
             }
@@ -443,10 +481,14 @@ export class PSTInternal {
         }
 
         if (block instanceof SubnodeLeafBlock) {
-            throw Error("You must use pstContext.getSubData() to get SubNode data");
+            throw Error(
+                "You must use pstContext.getSubData() to get SubNode data",
+            );
         }
 
-        throw Error("Unimplemented: Get data for block type 0x" + h(block['bType']));
+        throw Error(
+            "Unimplemented: Get data for block type 0x" + h(block["bType"]),
+        );
     }
 
     /**
@@ -463,10 +505,12 @@ export class PSTInternal {
             throw Error("Expected NBT Entry");
         }
 
-        return this.getBlockData(entry.bidData);
+        return this.#getBlockData(entry.bidData);
     }
 
     /**
+     * Get a PST Context object bound to a specific NID so that Subnode data can
+     * be retrieved.
      * @param {number | bigint} nid
      * @returns {PSTContext}
      */
@@ -474,7 +518,7 @@ export class PSTInternal {
         const entry = this.#rootNBTPage.findEntry(nid);
 
         const subNodeAccessor = this.#getSubNodeAccessor(
-            entry instanceof NodeEntry ? entry.bidSub : 0n
+            entry instanceof NodeEntry ? entry.bidSub : 0n,
         );
 
         return {
@@ -487,7 +531,7 @@ export class PSTInternal {
      * @param {bigint} bidSub
      */
     #getSubNodeAccessor(bidSub) {
-        const getSubEntry = (/** @type {number} */internalNid) => {
+        const getSubEntry = (/** @type {number} */ internalNid) => {
             if (bidSub === 0n) {
                 return null;
             }
@@ -503,8 +547,8 @@ export class PSTInternal {
             }
 
             for (let i = 0; i < block.cEnt; i++) {
-                const e = block.getEntry(i);
-                const nid = parseInt((e.nid & 0xFFFFFFFFn).toString());
+                const e = block.getChildEntry(i);
+                const nid = parseInt((e.nid & 0xffffffffn).toString());
                 if (nid === internalNid) {
                     return e;
                 }
@@ -515,14 +559,17 @@ export class PSTInternal {
             return null;
         };
 
-        const getSubData = (/** @type {number} internalNid */internalNid) => {
+        const getSubData = (/** @type {number} internalNid */ internalNid) => {
             const subEntry = getSubEntry(internalNid);
 
             if (subEntry) {
-                return this.getBlockData(subEntry.bidData);
+                return this.#getBlockData(subEntry.bidData);
             }
 
-            return { data: new DataView(new ArrayBuffer(0)), blockOffsets: [0] };
+            return {
+                data: new DataView(new ArrayBuffer(0)),
+                blockOffsets: [0],
+            };
         };
 
         const getSubPropertyContext = (/** @type {number} */ internalNid) => {
@@ -540,7 +587,7 @@ export class PSTInternal {
             };
 
             return new PropertyContext(subData, pstContext);
-        }
+        };
 
         const getSubTableContext = (/** @type {number} */ internalNid) => {
             const subEntry = getSubEntry(internalNid);
@@ -557,13 +604,13 @@ export class PSTInternal {
             };
 
             return new TableContext(subData, pstContext);
-        }
+        };
 
         return {
             getSubData,
             getSubPropertyContext,
             getSubTableContext,
-        }
+        };
     }
 
     /**

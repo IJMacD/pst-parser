@@ -1,6 +1,6 @@
 /**
  * Strings from a buffer
- * @param {ArrayBuffer} buffer
+ * @param {ArrayBufferLike} buffer
  * @param {number} byteOffset
  * @param {number} byteLength
  * @param {"ascii"|"windows-1252"|"iso-8859-1"|"utf-16le"} mode

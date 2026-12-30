@@ -9,7 +9,7 @@ export class BTPage extends Page {
 
     /**
      * @param {DataView} dv Must be a DataView pointing to a buffer containing
-     * the entire file for `getPage()`, `findEntry()`, and `getAllKeys()`
+     * the entire file for `#getPage()`, `findEntry()`, and `getAllKeys()`
      * methods to work.
      * @param {number} [fileOffset]
      */
@@ -23,27 +23,47 @@ export class BTPage extends Page {
         }
     }
 
-    get cEnt() { return this.#dv.getUint8(488); }
-    get cEntMax() { return this.#dv.getUint8(489); }
-    get cbEnt() { return this.#dv.getUint8(490); }
-    get cLevel() { return this.#dv.getUint8(491); }
-    get dwPadding() { return this.#dv.getUint32(492, true); }
+    /** Number of entries in this page. Each entry is either a BlockEntry, NodeEntry, or BTEntry. */
+    get cEnt() {
+        return this.#dv.getUint8(488);
+    }
+    /** Maximum number of entries that can fit in this page. This is a fixed value for all pages of this type. */
+    get cEntMax() {
+        return this.#dv.getUint8(489);
+    }
+    /** Size of each entry in this page. All entries are the same size. */
+    get cbEnt() {
+        return this.#dv.getUint8(490);
+    }
+    /** Level in the BTree. 0 is the leaf */
+    get cLevel() {
+        return this.#dv.getUint8(491);
+    }
+    get dwPadding() {
+        return this.#dv.getUint32(492, true);
+    }
 
     /**
      * @param {number|bigint} ib Absolute byte offset relative to start of file
      */
-    getPage (ib) {
-        const byteOffset = typeof ib === "number" ? ib : parseInt(ib.toString());
-        return new BTPage(this.getDataView(byteOffset - this.fileOffset, 512), byteOffset);
+    #getPage(ib) {
+        const byteOffset =
+            typeof ib === "number" ? ib : parseInt(ib.toString());
+        return new BTPage(
+            this.getDataView(byteOffset - this.fileOffset, 512),
+            byteOffset,
+        );
     }
 
     /**
-     * @param {number} n
+     * @param {number} n Get the n-th entry (0-based)
+     * @returns {BlockEntry|NodeEntry|BTEntry}
      */
-    getEntry(n) {
+    #getChildEntry(n) {
         const begin = n * this.cbEnt;
 
         if (this.cLevel === 0) {
+            // We're at the leaf level. The entries here are either BlockEntries or NodeEntries.
             if (this.ptype === 0x80) {
                 return new BlockEntry(this.getDataView(begin, this.cbEnt));
             }
@@ -53,21 +73,20 @@ export class BTPage extends Page {
             throw Error("Invalid BT Page");
         }
 
+        // We're above the leaf level. The entries here are BTEntries.
         return new BTEntry(this.getDataView(begin, this.cbEnt));
     }
 
     get keys() {
         const out = [];
         for (let i = 0; i < this.cEnt; i++) {
-            const entry = this.getEntry(i);
+            const entry = this.#getChildEntry(i);
 
             if (entry instanceof BlockEntry) {
                 out.push(entry.BREF.bid);
-            }
-            else if (entry instanceof NodeEntry) {
+            } else if (entry instanceof NodeEntry) {
                 out.push(entry.nid);
-            }
-            else {
+            } else {
                 out.push(entry.btkey);
             }
         }
@@ -87,7 +106,9 @@ export class BTPage extends Page {
             const index = keys.indexOf(k);
 
             if (index >= 0) {
-                return /** @type {BlockEntry|NodeEntry} */ (this.getEntry(index));
+                return /** @type {BlockEntry|NodeEntry} */ (
+                    this.#getChildEntry(index)
+                );
             }
 
             // Not in leaf
@@ -99,15 +120,14 @@ export class BTPage extends Page {
         for (let i = 0; i < this.cEnt; i++) {
             if (keys[i] > key) {
                 // Before the first entry
-                if (i === 0)
-                    return null;
+                if (i === 0) return null;
 
-                const entry = this.getEntry(i - 1);
+                const entry = this.#getChildEntry(i - 1);
                 if (!(entry instanceof BTEntry)) {
                     throw Error("Expected BT Entry");
                 }
 
-                const page = this.getPage(entry.BREF.ib);
+                const page = this.#getPage(entry.BREF.ib);
                 if (!(page instanceof BTPage)) {
                     throw Error("Expected BT Page");
                 }
@@ -116,13 +136,13 @@ export class BTPage extends Page {
             }
         }
 
-        // It must be in the our page (or doesn't exist).
-        const entry = this.getEntry(this.cEnt - 1);
+        // It must be in the last page (or doesn't exist).
+        const entry = this.#getChildEntry(this.cEnt - 1);
         if (!(entry instanceof BTEntry)) {
             throw Error("Expected BT Entry");
         }
 
-        const page = this.getPage(entry.BREF.ib);
+        const page = this.#getPage(entry.BREF.ib);
         if (!(page instanceof BTPage)) {
             throw Error("Expected BT Page");
         }
@@ -142,17 +162,13 @@ export class BTPage extends Page {
         const out = [];
 
         for (let i = 0; i < this.cEnt; i++) {
-            const entry = this.getEntry(i);
+            const entry = this.#getChildEntry(i);
 
             if (!(entry instanceof BTEntry)) {
-                throw Error("Expected BTEntry. Got: " + (
-                    entry instanceof NodeEntry ? "Node" : (
-                        entry instanceof BTEntry ? ("BTEntry. bid: " + entry.BREF.bid) : "Other"
-                    )
-                ));
+                throw Error(`Expected BTEntry, got ${entry.constructor.name}`);
             }
 
-            const page = this.getPage(entry.BREF.ib);
+            const page = this.#getPage(entry.BREF.ib);
             if (!(page instanceof BTPage)) {
                 throw Error("Expected BT Page");
             }
