@@ -121,6 +121,22 @@ export class BTreeOnHeap extends HeapNode {
     }
 
     /**
+     * @param {number | bigint | ArrayBuffer} a
+     * @param {number | bigint | ArrayBuffer} b
+     */
+    #compareKeys (a, b) {
+        if (a instanceof ArrayBuffer || b instanceof ArrayBuffer) {
+            return a === b ? 0 : 1;
+        }
+
+        const left = typeof a === "bigint" || typeof b === "bigint" ? BigInt(a) : a;
+        const right = typeof a === "bigint" || typeof b === "bigint" ? BigInt(b) : b;
+
+        if (left === right) return 0;
+        return left < right ? -1 : 1;
+    }
+
+    /**
      * @param {number | bigint} key
      */
     findRecord (key) {
@@ -129,24 +145,34 @@ export class BTreeOnHeap extends HeapNode {
 
         while (level > 0) {
             const count = this.#getLevelRecordCount(hid, level);
+            if (count === 0) {
+                return null;
+            }
 
+            const first = this.#getRecord(hid, level, 0);
+            if (this.#compareKeys(first.key, key) > 0) {
+                return null;
+            }
+
+            // Intermediate keys are the first key of each child subtree.
+            // Descend into the last child whose key is <= the search key.
+            let childIndex = 0;
             for (let i = 1; i < count; i++) {
                 const record = this.#getRecord(hid, level, i);
-
-                if (record.key > key) {
-                    const prevRecord = this.#getRecord(hid, level, i - 1);
-                    hid = prevRecord.data.getUint32(0, true);
-
-                    break; // break for
+                if (this.#compareKeys(record.key, key) > 0) {
+                    break;
                 }
+                childIndex = i;
             }
+
+            hid = this.#getRecord(hid, level, childIndex).data.getUint32(0, true);
             level--;
         }
 
         for (let i = 0; i < this.#getLevelRecordCount(hid, level); i++) {
             const record = this.#getRecord(hid, level, i);
 
-            if (record.key === key) {
+            if (this.#compareKeys(record.key, key) === 0) {
                 return record
             }
         }

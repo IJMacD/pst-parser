@@ -24,15 +24,32 @@ import { Header } from "./Header.js";
 import { BTPage2013 } from "../nbr/BTPage2013.js";
 
 /**
+ * @typedef {{ data: DataView, blockOffsets: number[] }} BlockData
+ */
+
+/**
  * @typedef PSTContext
- * @property {(internalNid: number) => DataView}            getSubData
+ * @property {(internalNid: number) => BlockData}           getSubData
  * @property {(internalNid: number) => PropertyContext?}    getSubPropertyContext
  * @property {(internalNid: number) => TableContext?}       getSubTableContext
  * @property {(tag: number) => string?}                     getNamedProperty
  */
 
+/**
+ * @param {ArrayBuffer | ArrayBufferView} buffer
+ * @returns {{ buffer: ArrayBufferLike, byteOffset: number }}
+ */
+function normalizeBuffer(buffer) {
+    if (ArrayBuffer.isView(buffer)) {
+        return { buffer: buffer.buffer, byteOffset: buffer.byteOffset };
+    }
+
+    return { buffer, byteOffset: 0 };
+}
+
 export class PSTInternal {
     #buffer;
+    #baseOffset;
     #header;
 
     #rootNBTPage;
@@ -85,11 +102,13 @@ export class PSTInternal {
     }
 
     /**
-     * @param {ArrayBufferLike} buffer
+     * @param {ArrayBuffer | ArrayBufferView} buffer
      */
     constructor(buffer) {
-        this.#buffer = buffer;
-        this.#header = new Header(new DataView(buffer));
+        const normalized = normalizeBuffer(buffer);
+        this.#buffer = normalized.buffer;
+        this.#baseOffset = normalized.byteOffset;
+        this.#header = new Header(new DataView(this.#buffer, this.#baseOffset));
 
         if (this.#header.wVer === 14 || this.#header.wVer === 15) {
             throw Error("ANSI PST files are not supported.");
@@ -114,13 +133,16 @@ export class PSTInternal {
             throw Error("OST 2013 version files are not supported yet.");
         }
 
+        const nbtIb = parseInt(this.#header.root.BREFNBT.ib.toString());
+        const bbtIb = parseInt(this.#header.root.BREFBBT.ib.toString());
+
         this.#rootNBTPage = isOST2013 ?
-            new BTPage2013(this.getDataView(this.#header.root.BREFNBT.ib, 4096)) :
-            new BTPage(this.getPageDataView(this.#header.root.BREFNBT.ib));
+            new BTPage2013(this.getDataView(nbtIb, 4096), nbtIb) :
+            new BTPage(this.getPageDataView(nbtIb), nbtIb);
 
         this.#rootBBTPage = isOST2013 ?
-            new BTPage2013(this.getDataView(this.#header.root.BREFBBT.ib, 4096)) :
-            new BTPage(this.getPageDataView(this.#header.root.BREFBBT.ib));
+            new BTPage2013(this.getDataView(bbtIb, 4096), bbtIb) :
+            new BTPage(this.getPageDataView(bbtIb), bbtIb);
     }
 
     /**
@@ -129,7 +151,7 @@ export class PSTInternal {
      */
     getDataView(ib, size) {
         const offset = typeof ib === "bigint" ? parseInt(ib.toString()) : ib;
-        return new DataView(this.#buffer, offset, size);
+        return new DataView(this.#buffer, this.#baseOffset + offset, size);
     }
 
     /**
@@ -202,7 +224,7 @@ export class PSTInternal {
     getFMapPage(n) {
         const ib = FMapPage.IB_INITIAL + FMapPage.IB_INTERVAL * n;
 
-        return new FPMapPage(this.getPageDataView(ib));
+        return new FMapPage(this.getPageDataView(ib));
     }
 
     /**
@@ -309,7 +331,7 @@ export class PSTInternal {
 
         if (entry instanceof BlockEntry) {
             const offset = parseInt(entry.BREF.ib.toString());
-            const dv = new DataView(this.#buffer, offset);
+            const dv = new DataView(this.#buffer, this.#baseOffset + offset);
 
             if (BREF.isInternalBID(bid)) {
                 const b = new InternalBlock(dv, entry.cb);
@@ -383,23 +405,32 @@ export class PSTInternal {
         }
 
         if (block instanceof XBlock) {
-            const out = new ArrayBuffer(block.cEnt * 8192);
-
-            let offset = 0;
-            const blockOffsets = [];
+            const childBIDs = [];
+            let totalSize = 0;
 
             for (let i = 0; i < block.cEnt; i++) {
                 const dataBid = block.getBID(i);
                 const dataBlock = this.getBlock(dataBid);
-                if (dataBlock instanceof DataBlock) {
-                    const dataSize = dataBlock.dataSize;
-                    this.getBlockData(dataBid, new DataView(out, offset, dataSize));
-                    blockOffsets.push(offset);
-                    offset += dataSize;
-                }
-                else {
+                if (!(dataBlock instanceof DataBlock)) {
                     throw Error("Unexpected Block type as child of XBlock");
                 }
+                childBIDs.push(dataBid);
+                totalSize += dataBlock.dataSize;
+            }
+
+            const out = new ArrayBuffer(totalSize);
+            let offset = 0;
+            const blockOffsets = [];
+
+            for (const dataBid of childBIDs) {
+                const dataBlock = this.getBlock(dataBid);
+                if (!(dataBlock instanceof DataBlock)) {
+                    throw Error("Unexpected Block type as child of XBlock");
+                }
+                const dataSize = dataBlock.dataSize;
+                this.getBlockData(dataBid, new DataView(out, offset, dataSize));
+                blockOffsets.push(offset);
+                offset += dataSize;
             }
 
             return { data: new DataView(out), blockOffsets };
@@ -490,10 +521,10 @@ export class PSTInternal {
             const subEntry = getSubEntry(internalNid);
 
             if (subEntry) {
-                return this.getBlockData(subEntry.bidData).data;
+                return this.getBlockData(subEntry.bidData);
             }
 
-            return new DataView(new ArrayBuffer(0));
+            return { data: new DataView(new ArrayBuffer(0)), blockOffsets: [0] };
         };
 
         const getSubPropertyContext = (/** @type {number} */ internalNid) => {
@@ -510,7 +541,7 @@ export class PSTInternal {
                 ...this.#getSubNodeAccessor(subEntry?.bidSub || 0n),
             };
 
-            return new PropertyContext({ data: subData, blockOffsets: [0] }, pstContext);
+            return new PropertyContext(subData, pstContext);
         }
 
         const getSubTableContext = (/** @type {number} */ internalNid) => {
@@ -527,7 +558,7 @@ export class PSTInternal {
                 ...this.#getSubNodeAccessor(subEntry?.bidSub || 0n),
             };
 
-            return new TableContext({ data: subData, blockOffsets: [0] }, pstContext);
+            return new TableContext(subData, pstContext);
         }
 
         return {

@@ -11,8 +11,8 @@ export class BTPage2013 extends Page2013 {
      * the entire file for `getPage()`, `findEntry()`, and `getAllKeys()`
      * methods to work.
      */
-    constructor(dv) {
-        super(dv);
+    constructor(dv, fileOffset) {
+        super(dv, fileOffset);
 
         this.#dv = dv;
 
@@ -32,7 +32,7 @@ export class BTPage2013 extends Page2013 {
      */
     getPage(ib) {
         const byteOffset = typeof ib === "number" ? ib : parseInt(ib.toString());
-        return new BTPage2013(this.getDataView(byteOffset - this.#dv.byteOffset, 4096));
+        return new BTPage2013(this.getDataView(byteOffset - this.fileOffset, 4096), byteOffset);
     }
 
     /**

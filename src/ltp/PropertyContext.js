@@ -74,6 +74,19 @@ export class PropertyContext extends BTreeOnHeap {
     }
 
     /**
+     * Resolve a HID or subnode HNID to the raw property bytes.
+     * @param {number} hnid
+     * @returns {DataView}
+     */
+    #getValueData (hnid) {
+        if (getNIDType(hnid) === NID_TYPE_HID) {
+            return this.getItemByHID(hnid);
+        }
+
+        return this.#pstContext.getSubData(hnid).data;
+    }
+
+    /**
      * @param {number} key
      */
     getValueByKey (key) {
@@ -84,11 +97,7 @@ export class PropertyContext extends BTreeOnHeap {
         if (record.wPropType === PropertyContext.PTYPE_STRING) {
             if (record.dwValueHnid === 0) return "";
 
-            const nidType = getNIDType(record.dwValueHnid);
-
-            const data = (nidType === NID_TYPE_HID) ?
-                this.getItemByHID(record.dwValueHnid) :
-                this.#pstContext.getSubData(record.dwValueHnid);
+            const data = this.#getValueData(record.dwValueHnid);
 
             const { buffer, byteOffset, byteLength } = data;
 
@@ -96,11 +105,7 @@ export class PropertyContext extends BTreeOnHeap {
         }
 
         if (record.wPropType === PropertyContext.PTYPE_BINARY) {
-            const nidType = getNIDType(record.dwValueHnid);
-
-            return (nidType === NID_TYPE_HID) ?
-                this.getItemByHID(record.dwValueHnid) :
-                this.#pstContext.getSubData(record.dwValueHnid);
+            return this.#getValueData(record.dwValueHnid);
         }
 
         if (record.wPropType === PropertyContext.PTYPE_INTEGER16) {
@@ -136,23 +141,13 @@ export class PropertyContext extends BTreeOnHeap {
         }
 
         if (record.wPropType === PropertyContext.PTYPE_GUID) {
-            const nidType = getNIDType(record.dwValueHnid);
-
-            const dv = (nidType === NID_TYPE_HID) ?
-                this.getItemByHID(record.dwValueHnid) :
-                this.#pstContext.getSubData(record.dwValueHnid);
-
-            return formatGuid(dv);
+            return formatGuid(this.#getValueData(record.dwValueHnid));
         }
 
         if (record.wPropType === PropertyContext.PTYPE_MULTIPLE_STRING) {
             if (record.dwValueHnid === 0) return [];
 
-            const nidType = getNIDType(record.dwValueHnid);
-
-            const dv = (nidType === NID_TYPE_HID) ?
-                this.getItemByHID(record.dwValueHnid) :
-                this.#pstContext.getSubData(record.dwValueHnid);
+            const dv = this.#getValueData(record.dwValueHnid);
 
             const { buffer, byteOffset, byteLength } = dv;
 
@@ -170,11 +165,7 @@ export class PropertyContext extends BTreeOnHeap {
         if (record.wPropType === PropertyContext.PTYPE_MULTIPLE_INTEGER32) {
             if (record.dwValueHnid === 0) return [];
 
-            const nidType = getNIDType(record.dwValueHnid);
-
-            const data = (nidType === NID_TYPE_HID) ?
-                this.getItemByHID(record.dwValueHnid) :
-                this.#pstContext.getSubData(record.dwValueHnid);
+            const data = this.#getValueData(record.dwValueHnid);
 
             const { buffer, byteOffset, byteLength } = data;
 
@@ -188,11 +179,7 @@ export class PropertyContext extends BTreeOnHeap {
         }
 
         if (record.wPropType === PropertyContext.PTYPE_MULTIPLE_GUID) {
-            const nidType = getNIDType(record.dwValueHnid);
-
-            const dv = (nidType === NID_TYPE_HID) ?
-                this.getItemByHID(record.dwValueHnid) :
-                this.#pstContext.getSubData(record.dwValueHnid);
+            const dv = this.#getValueData(record.dwValueHnid);
 
             // const count = dv.getUint32(0, true);
             // console.log(`Multiple GUID debug: dv.byteLength = ${dv.byteLength}`);

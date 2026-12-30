@@ -11,9 +11,10 @@ export class BTPage extends Page {
      * @param {DataView} dv Must be a DataView pointing to a buffer containing
      * the entire file for `getPage()`, `findEntry()`, and `getAllKeys()`
      * methods to work.
+     * @param {number} [fileOffset]
      */
-    constructor(dv) {
-        super(dv);
+    constructor(dv, fileOffset) {
+        super(dv, fileOffset);
 
         this.#dv = dv;
 
@@ -33,7 +34,7 @@ export class BTPage extends Page {
      */
     getPage (ib) {
         const byteOffset = typeof ib === "number" ? ib : parseInt(ib.toString());
-        return new BTPage(this.getDataView(byteOffset - this.#dv.byteOffset, 512));
+        return new BTPage(this.getDataView(byteOffset - this.fileOffset, 512), byteOffset);
     }
 
     /**

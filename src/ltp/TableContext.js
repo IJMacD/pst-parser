@@ -11,7 +11,6 @@ export class TableContext extends HeapNode {
     #pstContext;
     #info;
     #rowIndex;
-    #blockOffsets;
 
     get recordCount () { return this.#rowIndex.keys.length; }
 
@@ -30,8 +29,6 @@ export class TableContext extends HeapNode {
             throw Error("HeapNode is not a TableContext. bClientSig: " + this.bClientSig.toString(16));
         }
 
-        this.#blockOffsets = data.blockOffsets;
-
         this.#pstContext = pstContext;
 
         this.#info = new TableContextInfo(this.getItemByHID(this.hidUserRoot));
@@ -48,37 +45,51 @@ export class TableContext extends HeapNode {
             throw Error("Trying to get row index " + N + " (count: " + this.recordCount + ")");
         }
 
-        const SIZE_OF_BLOCK = 8192;
-        const SIZE_OF_BLOCKTRAILER = 16;
-        const rowsPerBlock = Math.floor((SIZE_OF_BLOCK - SIZE_OF_BLOCKTRAILER) / this.#info.rgib.TCI_bm);
-
-        const blockIndex = Math.floor(N / rowsPerBlock);
-        const rowIndex = N % rowsPerBlock;
-
-        const nidType = getNIDType(this.#info.hnidRows);
-
-        const rowMatrix =
-            (nidType === NID_TYPE_HID) ?
-                this.getItemByHID(this.#info.hnidRows) :
-                this.#pstContext.getSubData(this.#info.hnidRows);
-
-        if (!rowMatrix) {
-            throw Error("Unable to locate RowMatrix");
-        }
-
-        if (rowMatrix.byteLength === 0) {
-            throw Error("Empty RowMatrix");
-        }
-
         const rowWidth = this.#info.rowWidth;
-        const start = this.#blockOffsets[blockIndex] + rowIndex * rowWidth;
-
-        if (start > rowMatrix.byteLength || rowWidth === 0) {
+        if (rowWidth === 0) {
             throw Error("About to create a null buffer slice");
         }
 
-        const { buffer, byteOffset } = rowMatrix;
-        return new DataView(buffer, byteOffset + start, rowWidth);
+        const nidType = getNIDType(this.#info.hnidRows);
+
+        if (nidType === NID_TYPE_HID) {
+            const rowMatrix = this.getItemByHID(this.#info.hnidRows);
+
+            if (!rowMatrix || rowMatrix.byteLength === 0) {
+                throw Error("Unable to locate RowMatrix");
+            }
+
+            const start = N * rowWidth;
+            if (start + rowWidth > rowMatrix.byteLength) {
+                throw Error("About to create a null buffer slice");
+            }
+
+            const { buffer, byteOffset } = rowMatrix;
+            return new DataView(buffer, byteOffset + start, rowWidth);
+        }
+
+        const { data: rowMatrix, blockOffsets } = this.#pstContext.getSubData(this.#info.hnidRows);
+
+        if (!rowMatrix || rowMatrix.byteLength === 0) {
+            throw Error("Empty RowMatrix");
+        }
+
+        let remaining = N;
+        for (let i = 0; i < blockOffsets.length; i++) {
+            const blockStart = blockOffsets[i];
+            const blockEnd = i + 1 < blockOffsets.length ? blockOffsets[i + 1] : rowMatrix.byteLength;
+            const rowsInBlock = Math.floor((blockEnd - blockStart) / rowWidth);
+
+            if (remaining < rowsInBlock) {
+                const start = blockStart + remaining * rowWidth;
+                const { buffer, byteOffset } = rowMatrix;
+                return new DataView(buffer, byteOffset + start, rowWidth);
+            }
+
+            remaining -= rowsInBlock;
+        }
+
+        throw Error("Unable to locate row " + N + " in RowMatrix");
     }
 
     /**

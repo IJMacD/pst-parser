@@ -1,6 +1,7 @@
 
 export class Page2013 {
     #dv;
+    #fileOffset;
 
     get ptype() { return this.#dv.getUint8(4072); }
     get ptypeRepeat() { return this.#dv.getUint8(4073); }
@@ -9,12 +10,15 @@ export class Page2013 {
 
     get bid() { return this.#dv.getBigUint64(4080, true); }
     set bid(value) { this.#dv.setBigUint64(4080, value, true); }
+    get fileOffset() { return this.#fileOffset; }
 
     /**
      * @param {DataView} dv
+     * @param {number} [fileOffset] Absolute byte offset of this page in the PST file
      */
-    constructor(dv) {
+    constructor(dv, fileOffset) {
         this.#dv = dv;
+        this.#fileOffset = typeof fileOffset === "number" ? fileOffset : dv.byteOffset;
     }
 
     /**

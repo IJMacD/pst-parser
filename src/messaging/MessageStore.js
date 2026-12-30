@@ -35,7 +35,8 @@ export class MessageStore {
     }
 
     get hasPassword () {
-        return typeof this.#pc.getValueByKey(Tags.PID_TAG_PST_PASSWORD) !== "undefined";
+        const password = this.#pc.getValueByKey(Tags.PID_TAG_PST_PASSWORD);
+        return typeof password === "number" && password !== 0;
     }
 
     /**

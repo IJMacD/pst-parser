@@ -10,7 +10,7 @@ export class PSTFile {
     #internal;
 
     /**
-     * @param {ArrayBuffer} buffer
+     * @param {ArrayBuffer | ArrayBufferView} buffer
      */
     constructor (buffer) {
         this.#internal = new PSTInternal(buffer);

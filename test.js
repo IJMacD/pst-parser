@@ -64,8 +64,8 @@ if (!filename) {
 try {
     const byteBuffer = fs.readFileSync(filename);
 
-    const pst = new PST.PSTFile(byteBuffer.buffer);
-    const pstInternal = new PSTInternal(byteBuffer.buffer);
+    const pst = new PST.PSTFile(byteBuffer);
+    const pstInternal = new PSTInternal(byteBuffer);
 
     if (action === "info") {
         printInfo(pst, pstInternal);
