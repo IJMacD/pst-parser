@@ -60,8 +60,8 @@ export class PSTInternal {
 
     static #PST_MAGIC = "!BDN";
 
-    // static #PST_CLIENT_MAGIC = 0x4D5F;
-    // static #OST_CLIENT_MAGIC = 0x4F53;
+    static #PST_CLIENT_MAGIC = 0x4D53; // "MS"
+    static #OST_CLIENT_MAGIC = 0x4F53; // "OS"
 
     static #VER_OST_2013 = 36;
 
@@ -118,12 +118,10 @@ export class PSTInternal {
             throw Error("Does not look like a PST file");
         }
 
-        // Found other wMagicClient client values
-        // e.g. 0x4D53
-        // if (this.#header.wMagicClient !== PSTInternal.#OST_CLIENT_MAGIC &&
-        //     this.#header.wMagicClient !== PSTInternal.#PST_CLIENT_MAGIC) {
-        //     throw Error("Does not look like a PST file. Not supported.");
-        // }
+        if (this.#header.wMagicClient !== PSTInternal.#OST_CLIENT_MAGIC &&
+            this.#header.wMagicClient !== PSTInternal.#PST_CLIENT_MAGIC) {
+            throw Error("Does not look like a PST file. Not supported.");
+        }
 
         const isOST2013 = this.#header.wVer === 36;
 
