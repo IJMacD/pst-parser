@@ -10,7 +10,9 @@ import { SubnodeLeafBlock } from "./src/nbr/SubnodeLeafBlock.js";
 import { PSTInternal } from "./src/file/PSTInternal.js";
 import { SubnodeLeafEntry } from "./src/nbr/SubnodeLeafEntry.js";
 import { XBlock } from "./src/nbr/XBlock.js";
+import { XXBlock } from "./src/nbr/XXBlock.js";
 import { DataBlock } from "./src/nbr/DataBlock.js";
+import { createAMapHtml } from "./src/util/amapHtml.js";
 
 /** @type {string} */
 let action;
@@ -45,7 +47,7 @@ else {
     folder-contents <nid>
     pc <nid>
     nameid
-    amap
+    amap [html <output.html>]
     pmap
     dlist
     fmap
@@ -136,7 +138,16 @@ try {
         printNameid(pstInternal);
     }
     else if (action === "amap") {
-        printAMap(pstInternal);
+        if (args[0] === "html") {
+            if (!args[1]) {
+                console.log("AMap HTML output path not provided");
+                process.exit();
+            }
+            writeAMapHtml(pstInternal, byteBuffer, filename, args[1]);
+        }
+        else {
+            printAMap(pstInternal);
+        }
     }
     else if (action === "pmap") {
         printPMap(pstInternal);
@@ -463,6 +474,140 @@ function printPMap (pstInternal) {
     }
     console.log(out.join(""));
     console.log(`Free Space: ${formatSize(freeCount * 512)}`);
+}
+
+/**
+ * @param {PSTInternal} pstInternal
+ * @param {Buffer} byteBuffer
+ * @param {string} fileName
+ * @param {string} outputPath
+ */
+function writeAMapHtml (pstInternal, byteBuffer, fileName, outputPath) {
+    const allocationMap = pstInternal.getAMap();
+    const ownerMap = new Uint8Array(allocationMap.byteLength * 8);
+    const categoryIds = new Map();
+    const categories = [];
+    const nodeTypeNames = new Map(Object.entries(NodeTypes)
+        .filter(([name]) => name.startsWith("NID_TYPE_"))
+        .map(([name, value]) => [value, name.replace("NID_TYPE_", "").replaceAll("_", " ").toLowerCase()]));
+
+    for (const nid of pstInternal.getAllNodeKeys()) {
+        const node = pstInternal.getNode(nid);
+        const typeName = nodeTypeNames.get(NodeTypes.getNIDType(nid)) || "unknown node";
+        if (node.bidData === 0n) continue;
+
+        const { data } = pstInternal.getNodeData(nid);
+        const categoryId = getAMapCategoryId(typeName, getHeapContextName(data), categoryIds, categories);
+        markBlockRanges(pstInternal, node.bidData, categoryId, ownerMap, byteBuffer.byteOffset);
+        markSubnodeData(pstInternal, node.bidSub, nodeTypeNames, categoryIds, categories, ownerMap, byteBuffer.byteOffset);
+    }
+
+    const html = createAMapHtml({
+        allocationMap,
+        ownerMap,
+        categories,
+        fileName,
+        fileSize: Number(pstInternal.fileSize),
+    });
+    fs.writeFileSync(outputPath, html, "utf8");
+    console.log(`AMap HTML written to ${outputPath}`);
+}
+
+/**
+ * @param {string} typeName
+ * @param {string} contextName
+ * @param {Map<string, number>} categoryIds
+ * @param {{ label: string, color: string }[]} categories
+ */
+function getAMapCategoryId (typeName, contextName, categoryIds, categories) {
+    const label = `${typeName} · ${contextName}`;
+    let categoryId = categoryIds.get(label);
+    if (!categoryId) {
+        categoryId = categories.length + 1;
+        if (categoryId >= 255) {
+            throw Error("Too many AMap owner categories to encode");
+        }
+        categoryIds.set(label, categoryId);
+        categories.push({
+            label,
+            color: `hsl(${Math.round((categories.length * 137.508) % 360)}, 65%, 45%)`,
+        });
+    }
+
+    return categoryId;
+}
+
+/**
+ * @param {DataView} data
+ */
+function getHeapContextName (data) {
+    if (data.byteLength < 4 || data.getUint8(2) !== 0xEC) {
+        return "other data";
+    }
+
+    return ({
+        0x7C: "TableContext",
+        0xB5: "BTreeOnHeap",
+        0xBC: "PropertyContext",
+    })[data.getUint8(3)] || `HeapNode 0x${data.getUint8(3).toString(16).padStart(2, "0")}`;
+}
+
+/**
+ * @param {PSTInternal} pstInternal
+ * @param {bigint} bidSub
+ * @param {Map<number, string>} nodeTypeNames
+ * @param {Map<string, number>} categoryIds
+ * @param {{ label: string, color: string }[]} categories
+ * @param {Uint8Array} ownerMap
+ * @param {number} baseOffset
+ * @param {Set<bigint>} [visited]
+ */
+function markSubnodeData (pstInternal, bidSub, nodeTypeNames, categoryIds, categories, ownerMap, baseOffset, visited = new Set()) {
+    if (bidSub === 0n || visited.has(bidSub)) return;
+    visited.add(bidSub);
+
+    const block = pstInternal.getBlock(bidSub);
+    if (!(block instanceof SubnodeLeafBlock)) return;
+
+    for (const entry of block.getAllEntries()) {
+        if (entry.bidData !== 0n) {
+            const typeName = nodeTypeNames.get(NodeTypes.getNIDType(entry.nid)) || "subnode";
+            const data = pstInternal.getBlockData(entry.bidData).data;
+            const categoryId = getAMapCategoryId(typeName, getHeapContextName(data), categoryIds, categories);
+            markBlockRanges(pstInternal, entry.bidData, categoryId, ownerMap, baseOffset);
+        }
+
+        markSubnodeData(pstInternal, entry.bidSub, nodeTypeNames, categoryIds, categories, ownerMap, baseOffset, visited);
+    }
+}
+
+/**
+ * @param {PSTInternal} pstInternal
+ * @param {bigint} bid
+ * @param {number} categoryId
+ * @param {Uint8Array} ownerMap
+ * @param {number} baseOffset
+ * @param {Set<bigint>} [visited]
+ */
+function markBlockRanges (pstInternal, bid, categoryId, ownerMap, baseOffset, visited = new Set()) {
+    if (bid === 0n || visited.has(bid)) return;
+    visited.add(bid);
+
+    const block = pstInternal.getBlock(bid);
+    if (block instanceof DataBlock) {
+        const start = block.data.byteOffset - baseOffset;
+        const firstUnit = Math.floor(start / 64);
+        const endUnit = Math.ceil((start + block.blockSize) / 64);
+        for (let unit = firstUnit; unit < endUnit && unit < ownerMap.length; unit++) {
+            if (ownerMap[unit] === 0) ownerMap[unit] = categoryId;
+            else if (ownerMap[unit] !== categoryId) ownerMap[unit] = 255;
+        }
+    }
+    else if (block instanceof XBlock || block instanceof XXBlock) {
+        for (let i = 0; i < block.cEnt; i++) {
+            markBlockRanges(pstInternal, block.getBID(i), categoryId, ownerMap, baseOffset, visited);
+        }
+    }
 }
 
 /**
