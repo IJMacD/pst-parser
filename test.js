@@ -34,6 +34,7 @@ else {
 
     <action> and <args...> can be:
     info
+    stats
     folders
     nids
     nids message
@@ -69,6 +70,9 @@ try {
 
     if (action === "info") {
         printInfo(pst, pstInternal);
+    }
+    else if (action === "stats") {
+        printStats(pst);
     }
     else if (action === "folders") {
         const messageStore = pst.getMessageStore();
@@ -216,6 +220,94 @@ function printInfo (pst, pstInternal) {
 
         console.table(table);
     }
+}
+
+/**
+ * @param {PST.PSTFile} pst
+ */
+function printStats (pst) {
+    const messageStore = pst.getMessageStore();
+    const rootFolder = messageStore?.getRootFolder();
+    if (!rootFolder) {
+        console.log("Cannot find root folder");
+        return;
+    }
+
+    const visitedFolders = new Set();
+    const messageClasses = new Map();
+    /** @type {{folder: string; messages: number; unread: number}[]} */
+    const folders = [];
+    let messageCount = 0;
+    let unreadCount = 0;
+    let messagesWithAttachments = 0;
+    let attachmentCount = 0;
+    let messagesWithSize = 0;
+    let messageSizeBytes = 0;
+
+    /** @param {number} nid */
+    function visitFolder (nid) {
+        if (visitedFolders.has(nid)) return;
+
+        const folder = pst.getFolder(nid);
+        if (!folder) return;
+        visitedFolders.add(nid);
+
+        const entries = /** @type {{nid: number}[]} */(folder.getContents());
+        const folderUnreadCount = typeof folder.unreadCount === "number" ? folder.unreadCount : 0;
+        messageCount += entries.length;
+        unreadCount += folderUnreadCount;
+        folders.push({
+            folder: folder.displayName || `(unnamed, NID ${nid})`,
+            messages: entries.length,
+            unread: folderUnreadCount,
+        });
+
+        for (const entry of entries) {
+            const message = pst.getMessage(entry.nid);
+            const properties = /** @type {{messageClass?: string; messageSizeExtended?: number | bigint; messageSize?: number | bigint} | undefined} */(message?.getAllProperties());
+            const messageClass = String(properties?.messageClass || "(missing)");
+            messageClasses.set(messageClass, (messageClasses.get(messageClass) || 0) + 1);
+
+            if (message) {
+                const attachments = message.getAttachmentEntries();
+                attachmentCount += attachments.length;
+                if (attachments.length > 0) messagesWithAttachments++;
+            }
+
+            const size = properties?.messageSizeExtended ?? properties?.messageSize;
+            if (typeof size === "number" && Number.isFinite(size)) {
+                messageSizeBytes += size;
+                messagesWithSize++;
+            }
+            else if (typeof size === "bigint") {
+                messageSizeBytes += Number(size);
+                messagesWithSize++;
+            }
+        }
+
+        for (const subfolder of /** @type {{nid: number}[]} */(folder.getSubFolderEntries())) {
+            visitFolder(subfolder.nid);
+        }
+    }
+
+    visitFolder(rootFolder.nid);
+
+    console.table({
+        Folders: visitedFolders.size,
+        Messages: messageCount,
+        "Unread messages (folder metadata)": unreadCount,
+        "Messages with attachments": messagesWithAttachments,
+        Attachments: attachmentCount,
+        "Messages with size": messagesWithSize,
+        "Known message size": formatSize(messageSizeBytes),
+    });
+
+    console.log("Message classes:");
+    console.table(Array.from(messageClasses, ([messageClass, count]) => ({ messageClass, count }))
+        .sort((a, b) => b.count - a.count || a.messageClass.localeCompare(b.messageClass)));
+
+    console.log("Folders with most messages:");
+    console.table(folders.sort((a, b) => b.messages - a.messages).slice(0, 10));
 }
 
 /**
