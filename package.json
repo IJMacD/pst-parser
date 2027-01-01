@@ -3,7 +3,13 @@
     "version": "0.0.8",
     "type": "module",
     "main": "./src/index.js",
+    "scripts": {
+        "test": "node --test test/formats.test.js"
+    },
     "repository": {
         "url": "https://github.com/IJMacD/pst-parser.git"
+    },
+    "dependencies": {
+        "fflate": "^0.8.4"
     }
 }

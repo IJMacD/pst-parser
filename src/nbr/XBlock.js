@@ -1,16 +1,20 @@
 import { InternalBlock } from "./InternalBlock.js";
+import { UNICODE_FORMAT } from "./NDBFormat.js";
 
 export class XBlock extends InternalBlock {
     #dv;
+    #format;
 
     /**
      * @param {DataView} dv
      * @param {number} dataSize
+     * @param {object} [format]
      */
-    constructor(dv, dataSize) {
-        super(dv, dataSize);
+    constructor (dv, dataSize, format = UNICODE_FORMAT) {
+        super(dv, dataSize, format);
 
         this.#dv = dv;
+        this.#format = format;
     }
 
     /**
@@ -20,6 +24,9 @@ export class XBlock extends InternalBlock {
      * @returns {bigint}
      */
     getChildBID(n) {
-        return this.#dv.getBigUint64(8 + 8 * n, true);
+        const offset = 8 + this.#format.identifierSize * n;
+        return this.#format.identifierSize === 4
+            ? BigInt(this.#dv.getUint32(offset, true))
+            : this.#dv.getBigUint64(offset, true);
     }
 }

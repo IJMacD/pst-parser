@@ -2,6 +2,15 @@
 
 This is a parser for Outlook PST files written from scratch in pure JavaScript.
 
+The parser supports the existing Unicode PST format, includes ANSI PST v14/v15
+NDB layout readers, and handles the 4-KiB page layout used by OST v36. OST v36
+context blocks compressed with zlib are decompressed before LTP parsing. Other
+OST generations and newer PST versions are not currently guaranteed.
+
+The bundled ANSI v14 sample currently verifies header parsing only: its root
+B-tree pages report zero entries, so it does not provide end-to-end content
+validation for ANSI files.
+
 ## Usage
 
 ### CLI

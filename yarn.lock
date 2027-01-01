@@ -2,3 +2,7 @@
 # yarn lockfile v1
 
 
+fflate@^0.8.4:
+  version "0.8.4"
+  resolved "https://registry.npmjs.org/fflate/-/fflate-0.8.4.tgz"
+  integrity sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==

@@ -2,9 +2,10 @@
 export class InternalBlock {
     #dv;
     #dataSize;
+    #format;
 
     get blockSize() {
-        return Math.ceil((this.#dataSize + 16) / 64) * 64;
+        return Math.ceil((this.#dataSize + this.#format.blockTrailerSize) / 64) * 64;
     }
 
     /** Type of this block */
@@ -26,25 +27,30 @@ export class InternalBlock {
     // BLOCKTRAILER
     /** Size of each entry */
     get cb() {
-        return this.#dv.getUint16(this.blockSize - 16, true);
+        return this.#dv.getUint16(this.blockSize - this.#format.blockTrailerSize, true);
     }
     get wSig() {
-        return this.#dv.getUint16(this.blockSize - 14, true);
+        return this.#dv.getUint16(this.blockSize - this.#format.blockTrailerSize + 2, true);
     }
     get dwCRC() {
-        return this.#dv.getUint32(this.blockSize - 12, true);
+        return this.#dv.getUint32(this.blockSize - this.#format.blockTrailerSize + 4, true);
     }
     /** This block's BID */
     get bid() {
-        return this.#dv.getBigUint64(this.blockSize - 8, true);
+        const offset = this.blockSize - this.#format.identifierSize;
+        return this.#format.identifierSize === 4
+            ? BigInt(this.#dv.getUint32(offset, true))
+            : this.#dv.getBigUint64(offset, true);
     }
 
     /**
      * @param {DataView} dv
      * @param {number} dataSize
+     * @param {object} [format]
      */
-    constructor(dv, dataSize) {
+    constructor(dv, dataSize, format = { blockTrailerSize: 16, identifierSize: 8 }) {
         this.#dv = dv;
         this.#dataSize = dataSize;
+        this.#format = format;
     }
 }

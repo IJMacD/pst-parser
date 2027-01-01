@@ -2,21 +2,25 @@ import { BTEntry } from "./BTEntry.js";
 import { BlockEntry } from "./BlockEntry.js";
 import { NodeEntry } from "./NodeEntry.js";
 import { Page } from "./Page.js";
+import { UNICODE_FORMAT } from "./NDBFormat.js";
 
 
 export class BTPage extends Page {
     #dv;
+    #format;
 
     /**
      * @param {DataView} dv Must be a DataView pointing to a buffer containing
      * the entire file for `#getPage()`, `findEntry()`, and `getAllKeys()`
      * methods to work.
      * @param {number} [fileOffset]
+     * @param {object} [format]
      */
-    constructor(dv, fileOffset) {
-        super(dv, fileOffset);
+    constructor(dv, fileOffset, format = UNICODE_FORMAT) {
+        super(dv, fileOffset, format);
 
         this.#dv = dv;
+        this.#format = format;
 
         if (this.ptype !== 0x80 && this.ptype !== 0x81) {
             throw Error("Page is not a BTreePage");
@@ -25,22 +29,27 @@ export class BTPage extends Page {
 
     /** Number of entries in this page. Each entry is either a BlockEntry, NodeEntry, or BTEntry. */
     get cEnt() {
-        return this.#dv.getUint8(488);
+        const offset = this.#format.btPageEntryCountOffset;
+        return this.#format.btPageEntryCountSize === 2
+            ? this.#dv.getUint16(offset, true)
+            : this.#dv.getUint8(offset);
     }
     /** Maximum number of entries that can fit in this page. This is a fixed value for all pages of this type. */
     get cEntMax() {
-        return this.#dv.getUint8(489);
+        return this.#format.btPageEntryCountSize === 2
+            ? this.#dv.getUint16(this.#format.btPageEntryCountMaxOffset, true)
+            : this.#dv.getUint8(this.#format.btPageEntryCountMaxOffset);
     }
     /** Size of each entry in this page. All entries are the same size. */
     get cbEnt() {
-        return this.#dv.getUint8(490);
+        return this.#dv.getUint8(this.#format.btPageEntrySizeOffset);
     }
     /** Level in the BTree. 0 is the leaf */
     get cLevel() {
-        return this.#dv.getUint8(491);
+        return this.#dv.getUint8(this.#format.btPageLevelOffset);
     }
     get dwPadding() {
-        return this.#dv.getUint32(492, true);
+        return this.#dv.getUint32(this.#format.btPagePaddingOffset, true);
     }
 
     /**
@@ -50,8 +59,9 @@ export class BTPage extends Page {
         const byteOffset =
             typeof ib === "number" ? ib : parseInt(ib.toString());
         return new BTPage(
-            this.getDataView(byteOffset - this.fileOffset, 512),
+            this.getDataView(byteOffset - this.fileOffset, this.#format.pageSize),
             byteOffset,
+            this.#format
         );
     }
 
@@ -65,16 +75,16 @@ export class BTPage extends Page {
         if (this.cLevel === 0) {
             // We're at the leaf level. The entries here are either BlockEntries or NodeEntries.
             if (this.ptype === 0x80) {
-                return new BlockEntry(this.getDataView(begin, this.cbEnt));
+                return new BlockEntry(this.getDataView(begin, this.cbEnt), this.#format);
             }
             if (this.ptype === 0x81) {
-                return new NodeEntry(this.getDataView(begin, this.cbEnt));
+                return new NodeEntry(this.getDataView(begin, this.cbEnt), this.#format);
             }
             throw Error("Invalid BT Page");
         }
 
         // We're above the leaf level. The entries here are BTEntries.
-        return new BTEntry(this.getDataView(begin, this.cbEnt));
+        return new BTEntry(this.getDataView(begin, this.cbEnt), this.#format);
     }
 
     get keys() {

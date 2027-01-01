@@ -7,8 +7,8 @@ export class AMapPage extends Page {
     /**
      * @param {DataView} dv
      */
-    constructor (dv) {
-        super(dv);
+    constructor (dv, format) {
+        super(dv, undefined, format);
 
         if (this.ptype !== 0x84) {
             throw Error("Page is not an AMapPage");
@@ -16,6 +16,6 @@ export class AMapPage extends Page {
     }
 
     getMap() {
-        return this.getDataView(0, 496);
+        return this.getDataView(0, this.format.pageMapSize);
     }
 }

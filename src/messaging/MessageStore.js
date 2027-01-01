@@ -58,7 +58,7 @@ export class MessageStore {
     }
 
     getRootFolder () {
-        return this.getFolder(this.rootFolderNID);
+        return this.getFolder(this.rootFolderNID) || this.#file.getRootFolder();
     }
 
     getDeletedFolder () {

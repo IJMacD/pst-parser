@@ -15,8 +15,8 @@ export class DListPage extends Page {
     /**
      * @param {DataView} dv
      */
-    constructor(dv) {
-        super(dv);
+    constructor(dv, format) {
+        super(dv, undefined, format);
 
         this.#dv = dv;
 

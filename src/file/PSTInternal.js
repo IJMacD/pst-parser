@@ -21,7 +21,8 @@ import { XXBlock } from "../nbr/XXBlock.js";
 import { h } from "../util/util.js";
 import { copyBuffer } from "../util/copyBuffer.js";
 import { Header } from "./Header.js";
-import { BTPage2013 } from "../nbr/BTPage2013.js";
+import { formatForVersion } from "../nbr/NDBFormat.js";
+import { unzlibSync } from "fflate";
 
 /**
  * @typedef {{ data: DataView, blockOffsets: number[] }} BlockData
@@ -51,6 +52,7 @@ export class PSTInternal {
     #buffer;
     #baseOffset;
     #header;
+    #format;
 
     #rootNBTPage;
     #rootBBTPage;
@@ -99,20 +101,23 @@ export class PSTInternal {
 
     get aMapPageCount() {
         const fileSize = parseInt(this.#header.root.ibFileEof.toString());
-        return (fileSize - AMapPage.IB_INITIAL) / AMapPage.IB_INTERVAL;
+        return Math.max(
+            0,
+            Math.ceil((fileSize - this.#format.aMapInitial) / this.#format.aMapInterval)
+        );
     }
 
     get pMapPageCount() {
         const fileSize = parseInt(this.#header.root.ibFileEof.toString());
         return Math.ceil(
-            (fileSize - PMapPage.IB_INITIAL) / PMapPage.IB_INTERVAL,
+            (fileSize - this.#format.pMapInitial) / this.#format.pMapInterval,
         );
     }
 
     get fMapPageCount() {
         const fileSize = parseInt(this.#header.root.ibFileEof.toString());
         return Math.abs(
-            Math.ceil((fileSize - FMapPage.IB_INITIAL) / FMapPage.IB_INTERVAL),
+            Math.ceil((fileSize - this.#format.fMapInitial) / this.#format.fMapInterval),
         );
     }
 
@@ -120,7 +125,7 @@ export class PSTInternal {
         const fileSize = parseInt(this.#header.root.ibFileEof.toString());
         return Math.abs(
             Math.ceil(
-                (fileSize - FPMapPage.IB_INITIAL) / FPMapPage.IB_INTERVAL,
+                (fileSize - this.#format.fpMapInitial) / this.#format.fpMapInterval,
             ),
         );
     }
@@ -133,10 +138,7 @@ export class PSTInternal {
         this.#buffer = normalized.buffer;
         this.#baseOffset = normalized.byteOffset;
         this.#header = new Header(new DataView(this.#buffer, this.#baseOffset));
-
-        if (this.#header.wVer === 14 || this.#header.wVer === 15) {
-            throw Error("ANSI PST files are not supported.");
-        }
+        this.#format = formatForVersion(this.#header.wVer);
 
         if (this.#header.dwMagic !== PSTInternal.#PST_MAGIC) {
             throw Error("Does not look like a PST file");
@@ -149,24 +151,19 @@ export class PSTInternal {
             throw Error("Does not look like a PST file. Not supported.");
         }
 
-        const isOST2013 = this.#header.wVer === 36;
-
-        if (isOST2013) {
-            // Uses 4096 byte pages and different root folder ids?
-            // Not implemented yet
-            throw Error("OST 2013 version files are not supported yet.");
-        }
-
         const nbtIb = parseInt(this.#header.root.BREFNBT.ib.toString());
         const bbtIb = parseInt(this.#header.root.BREFBBT.ib.toString());
 
-        this.#rootNBTPage = isOST2013
-            ? new BTPage2013(this.getDataView(nbtIb, 4096), nbtIb)
-            : new BTPage(this.getPageDataView(nbtIb), nbtIb);
-
-        this.#rootBBTPage = isOST2013
-            ? new BTPage2013(this.getDataView(bbtIb, 4096), bbtIb)
-            : new BTPage(this.getPageDataView(bbtIb), bbtIb);
+        this.#rootNBTPage = new BTPage(
+            this.getPageDataView(nbtIb),
+            nbtIb,
+            this.#format
+        );
+        this.#rootBBTPage = new BTPage(
+            this.getPageDataView(bbtIb),
+            bbtIb,
+            this.#format
+        );
     }
 
     /**
@@ -182,29 +179,27 @@ export class PSTInternal {
      * @param {number|bigint} ib
      */
     getPageDataView(ib) {
-        return this.#header.wVer === PSTInternal.#VER_OST_2013
-            ? this.getDataView(ib, 4096)
-            : this.getDataView(ib, 512);
+        return this.getDataView(ib, this.#format.pageSize);
     }
 
     /**
      * @param {number} n
      */
     getAMapPage(n) {
-        const ib = AMapPage.IB_INITIAL + AMapPage.IB_INTERVAL * n;
+        const ib = this.#format.aMapInitial + this.#format.aMapInterval * n;
 
-        return new AMapPage(this.getPageDataView(ib));
+        return new AMapPage(this.getPageDataView(ib), this.#format);
     }
 
     getAMap() {
-        const buffer = new ArrayBuffer(this.aMapPageCount * 496);
+        const buffer = new ArrayBuffer(this.aMapPageCount * this.#format.pageMapSize);
 
         for (let i = 0; i < this.aMapPageCount; i++) {
             const aMapPage = this.getAMapPage(i);
 
             const dv = aMapPage.getMap();
 
-            copyBuffer(new DataView(buffer, i * 496, 496), dv);
+            copyBuffer(new DataView(buffer, i * this.#format.pageMapSize, this.#format.pageMapSize), dv);
         }
 
         return new DataView(buffer);
@@ -214,9 +209,9 @@ export class PSTInternal {
      * @param {number} n
      */
     getPMapPage(n) {
-        const ib = PMapPage.IB_INITIAL + PMapPage.IB_INTERVAL * n;
+        const ib = this.#format.pMapInitial + this.#format.pMapInterval * n;
 
-        return new PMapPage(this.getPageDataView(ib));
+        return new PMapPage(this.getPageDataView(ib), this.#format);
     }
 
     /**
@@ -225,30 +220,30 @@ export class PSTInternal {
     getPMap() {
         const pMapCount = this.pMapPageCount;
 
-        const buffer = new ArrayBuffer(pMapCount * 496);
+        const buffer = new ArrayBuffer(pMapCount * this.#format.pageMapSize);
 
         for (let i = 0; i < pMapCount; i++) {
             const pMapPage = this.getPMapPage(i);
 
             const dv = pMapPage.getMap();
 
-            copyBuffer(new DataView(buffer, i * 496, 496), dv);
+            copyBuffer(new DataView(buffer, i * this.#format.pageMapSize, this.#format.pageMapSize), dv);
         }
 
         return new DataView(buffer);
     }
 
     getDListPage() {
-        return new DListPage(this.getPageDataView(DListPage.IB_DLIST));
+        return new DListPage(this.getPageDataView(this.#format.dListInitial), this.#format);
     }
 
     /**
      * @param {number} n
      */
     getFMapPage(n) {
-        const ib = FMapPage.IB_INITIAL + FMapPage.IB_INTERVAL * n;
+        const ib = this.#format.fMapInitial + this.#format.fMapInterval * n;
 
-        return new FMapPage(this.getPageDataView(ib));
+        return new FMapPage(this.getPageDataView(ib), this.#format);
     }
 
     /**
@@ -257,11 +252,11 @@ export class PSTInternal {
     getFMap() {
         const fileSize = parseInt(this.#header.root.ibFileEof.toString());
 
-        if (fileSize < FMapPage.IB_INITIAL) return this.#header.rgbFM;
+        if (fileSize < this.#format.fMapInitial) return this.#header.rgbFM;
 
         const fMapCount = this.fMapPageCount;
 
-        const buffer = new ArrayBuffer(128 + fMapCount * 496);
+        const buffer = new ArrayBuffer(128 + fMapCount * this.#format.pageMapSize);
 
         copyBuffer(new DataView(buffer, 0, 128), this.#header.rgbFM);
 
@@ -270,7 +265,7 @@ export class PSTInternal {
 
             const dv = fMapPage.getMap();
 
-            copyBuffer(new DataView(buffer, 128 + i * 496, 496), dv);
+            copyBuffer(new DataView(buffer, 128 + i * this.#format.pageMapSize, this.#format.pageMapSize), dv);
         }
 
         return new DataView(buffer);
@@ -280,9 +275,9 @@ export class PSTInternal {
      * @param {number} n
      */
     getFPMapPage(n) {
-        const ib = FPMapPage.IB_INITIAL + FPMapPage.IB_INTERVAL * n;
+        const ib = this.#format.fpMapInitial + this.#format.fpMapInterval * n;
 
-        return new FPMapPage(this.getPageDataView(ib));
+        return new FPMapPage(this.getPageDataView(ib), this.#format);
     }
 
     /**
@@ -291,11 +286,11 @@ export class PSTInternal {
     getFPMap() {
         const fileSize = parseInt(this.#header.root.ibFileEof.toString());
 
-        if (fileSize < FPMapPage.IB_INITIAL) return this.#header.rgbFP;
+        if (fileSize < this.#format.fpMapInitial) return this.#header.rgbFP;
 
         const fpMapCount = this.fpMapPageCount;
 
-        const buffer = new ArrayBuffer(128 + fpMapCount * 496);
+        const buffer = new ArrayBuffer(128 + fpMapCount * this.#format.pageMapSize);
 
         copyBuffer(new DataView(buffer, 0, 128), this.#header.rgbFP);
 
@@ -304,7 +299,7 @@ export class PSTInternal {
 
             const dv = fMapPage.getMap();
 
-            copyBuffer(new DataView(buffer, 128 + i * 496, 496), dv);
+            copyBuffer(new DataView(buffer, 128 + i * this.#format.pageMapSize, this.#format.pageMapSize), dv);
         }
 
         return new DataView(buffer);
@@ -360,19 +355,19 @@ export class PSTInternal {
             const dv = new DataView(this.#buffer, this.#baseOffset + offset);
 
             if (BREF.isInternalBID(bid)) {
-                const b = new InternalBlock(dv, entry.cb);
+                const b = new InternalBlock(dv, entry.cb, this.#format);
 
                 if (b.bType === 0x01 && b.cLevel === 1) {
-                    return new XBlock(dv, entry.cb);
+                    return new XBlock(dv, entry.cb, this.#format);
                 } else if (b.bType === 0x01 && b.cLevel === 2) {
-                    return new XXBlock(dv, entry.cb);
+                    return new XXBlock(dv, entry.cb, this.#format);
                 } else if (b.bType === 0x02 && b.cLevel === 0) {
-                    return new SubnodeLeafBlock(dv, entry.cb);
+                    return new SubnodeLeafBlock(dv, entry.cb, this.#format);
                 } else if (b.bType === 0x02 && b.cLevel > 0) {
-                    return new SubnodeIntermediateBlock(dv, entry.cb);
+                    return new SubnodeIntermediateBlock(dv, entry.cb, this.#format);
                 }
             } else {
-                return new DataBlock(dv, entry.cb);
+                return new DataBlock(dv, entry.cb, this.#format);
             }
         }
 
@@ -492,6 +487,38 @@ export class PSTInternal {
     }
 
     /**
+     * OST 2013 may store NDB context data as a zlib stream.
+     * @param {BlockData} data
+     * @returns {BlockData}
+     */
+    #decompressContextData(data) {
+        if (this.#header.wVer !== PSTInternal.#VER_OST_2013 || data.data.byteLength < 2) {
+            return data;
+        }
+
+        const { buffer, byteOffset, byteLength } = data.data;
+        const bytes = new Uint8Array(buffer, byteOffset, byteLength);
+        const cmf = bytes[0];
+        const flg = bytes[1];
+        const isZlib =
+            (cmf & 0x0f) === 8 &&
+            (cmf >> 4) <= 7 &&
+            ((cmf << 8) | flg) % 31 === 0;
+
+        if (!isZlib) {
+            return data;
+        }
+
+        const decompressed = unzlibSync(bytes);
+        const bufferOut = new ArrayBuffer(decompressed.byteLength);
+        new Uint8Array(bufferOut).set(decompressed);
+        return {
+            data: new DataView(bufferOut),
+            blockOffsets: [0],
+        };
+    }
+
+    /**
      * @param {number | bigint} nid
      */
     getNodeData(nid) {
@@ -505,7 +532,7 @@ export class PSTInternal {
             throw Error("Expected NBT Entry");
         }
 
-        return this.#getBlockData(entry.bidData);
+        return this.#decompressContextData(this.#getBlockData(entry.bidData));
     }
 
     /**
@@ -563,7 +590,7 @@ export class PSTInternal {
             const subEntry = getSubEntry(internalNid);
 
             if (subEntry) {
-                return this.#getBlockData(subEntry.bidData);
+                return this.#decompressContextData(this.#getBlockData(subEntry.bidData));
             }
 
             return {
