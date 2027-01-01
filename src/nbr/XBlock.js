@@ -16,7 +16,7 @@ export class XBlock extends InternalBlock {
     /**
      * Gets the BID for the n-th child of this XBlock. Children of XBlocks
      * should be DataBlocks.
-     * @param {number} n Get the n-th child block ID (0-based)
+     * @param {number} n 0-based
      * @returns {bigint}
      */
     getChildBID(n) {

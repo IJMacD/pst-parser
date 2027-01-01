@@ -4,7 +4,7 @@ import { BTreeOnHeap } from "./BTreeOnHeap.js";
 import { PropertyContext } from "./PropertyContext.js";
 import { TableContextInfo } from "./TableContextInfo.js";
 import { h } from "../util/util.js";
-import { stringFromBuffer } from "../util/stringFromBuffer.js";
+import { decodeMultipleStringValue, decodeStringValue } from "./PropertyValue.js";
 import { TagNames } from "./TagNames.js";
 
 export class TableContext extends HeapNode {
@@ -159,6 +159,18 @@ export class TableContext extends HeapNode {
     }
 
     /**
+     * @param {number | bigint} hnid
+     */
+    #getCellValueData (hnid) {
+        const id = typeof hnid === "bigint" ? Number(hnid) : hnid;
+        if (getNIDType(id) === NID_TYPE_HID) {
+            return this.getItemByHID(id);
+        }
+
+        return this.#pstContext.getSubData(id).data;
+    }
+
+    /**
      * @param {number} rowIndex
      * @param {number} columnTag
      */
@@ -176,12 +188,13 @@ export class TableContext extends HeapNode {
         try {
 
             if (columnDesc.dataType === PropertyContext.PTYPE_STRING) {
-                if (cellData === 0) return "";
-                if (getNIDType(cellData) === NID_TYPE_HID) {
-                    const hid = typeof cellData === "bigint" ? parseInt(cellData.toString()) : cellData;
-                    const { buffer, byteOffset, byteLength } = this.getItemByHID(hid);
-                    return stringFromBuffer(buffer, byteOffset, byteLength);
-                }
+                if (cellData === 0 || cellData === 0n) return "";
+                return decodeStringValue(this.#getCellValueData(cellData));
+            }
+
+            if (columnDesc.dataType === PropertyContext.PTYPE_MULTIPLE_STRING) {
+                if (cellData === 0 || cellData === 0n) return [];
+                return decodeMultipleStringValue(this.#getCellValueData(cellData));
             }
 
             if (columnDesc.dataType === PropertyContext.PTYPE_BINARY) {

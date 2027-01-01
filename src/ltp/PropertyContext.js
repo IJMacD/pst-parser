@@ -3,7 +3,7 @@ import { BTreeOnHeap } from "./BTreeOnHeap.js";
 import { HeapNode } from "./HeapNode.js";
 import { h } from "../util/util.js";
 import { arrayBufferFromDataView } from "../util/arrayBufferFromDataView.js";
-import { stringFromBuffer } from "../util/stringFromBuffer.js";
+import { decodeMultipleStringValue, decodeStringValue } from "./PropertyValue.js";
 import { TagNames } from "./TagNames.js";
 import { formatGuid } from "../util/formatGuid.js";
 
@@ -98,10 +98,7 @@ export class PropertyContext extends BTreeOnHeap {
             if (record.dwValueHnid === 0) return "";
 
             const data = this.#getValueData(record.dwValueHnid);
-
-            const { buffer, byteOffset, byteLength } = data;
-
-            return stringFromBuffer(buffer, byteOffset, byteLength);
+            return decodeStringValue(data);
         }
 
         if (record.wPropType === PropertyContext.PTYPE_BINARY) {
@@ -148,18 +145,7 @@ export class PropertyContext extends BTreeOnHeap {
             if (record.dwValueHnid === 0) return [];
 
             const dv = this.#getValueData(record.dwValueHnid);
-
-            const { buffer, byteOffset, byteLength } = dv;
-
-            const count = dv.getUint32(0, true);
-            const out = [];
-            for (let i = 0; i < count; i++) {
-                const start = dv.getUint32((i + 1) * 4, true);
-                const end = Math.min(dv.getUint32((i + 2) * 4, true), byteLength);
-                const length = end - start;
-                out.push(stringFromBuffer(buffer, byteOffset + start, length));
-            }
-            return out;
+            return decodeMultipleStringValue(dv);
         }
 
         if (record.wPropType === PropertyContext.PTYPE_MULTIPLE_INTEGER32) {

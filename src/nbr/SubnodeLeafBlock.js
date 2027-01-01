@@ -15,7 +15,8 @@ export class SubnodeLeafBlock extends InternalBlock {
     }
 
     /**
-     * @param {number} n Get the n-th entry (0-based)
+     * Get the n-th child entry
+     * @param {number} n 0-based
      */
     getChildEntry(n) {
         const begin = this.#dv.byteOffset + 8 + n * 24;
