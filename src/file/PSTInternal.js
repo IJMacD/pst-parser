@@ -71,6 +71,40 @@ export class PSTInternal {
         return this.#header.bCryptMethod;
     }
 
+    get fileType() {
+        return this.#header.wMagicClient === PSTInternal.#OST_CLIENT_MAGIC
+            ? "OST"
+            : "PST";
+    }
+
+    get version() {
+        return this.#header.wVer;
+    }
+
+    get versionDescription() {
+        const descriptions = {
+            14: "ANSI",
+            15: "ANSI",
+            23: "Unicode",
+            36: "Unicode 2013",
+        };
+        return descriptions[this.#header.wVer] || "Unknown";
+    }
+
+    get clientVersion() {
+        return this.#header.wVerClient;
+    }
+
+    get identifierBits() {
+        return this.#format.identifierSize * 8;
+    }
+
+    get contextCompression() {
+        return this.#header.wVer === PSTInternal.#VER_OST_2013
+            ? "zlib (auto-detected per context)"
+            : "Not auto-detected";
+    }
+
     get nextBID() {
         return this.#header.bidNextB;
     }

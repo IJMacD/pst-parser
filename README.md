@@ -21,6 +21,10 @@ Mess around with `test.js` to get a basic sanity check of the lib/PST file.
     > cd pst-parser
     > node ./test.js ../path/to/file.pst
 
+To print only the detected file format:
+
+    > node ./test.js format ../path/to/file.pst
+
 ### Module
 
     > yarn add pst-parser

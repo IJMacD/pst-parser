@@ -1,4 +1,9 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { zlibSync } from "fflate";
 import { PSTInternal } from "../src/file/PSTInternal.js";
@@ -113,6 +118,10 @@ function makeUnicodeFile() {
 test("ANSI PST uses 32-bit NDB identifiers and page records", () => {
     const pst = new PSTInternal(makeAnsiFile());
 
+    assert.equal(pst.fileType, "PST");
+    assert.equal(pst.version, 14);
+    assert.equal(pst.versionDescription, "ANSI");
+    assert.equal(pst.identifierBits, 32);
     assert.equal(pst.fileSize, 0x1000n);
     assert.equal(pst.nextPage, 9n);
     assert.equal(pst.modificationCount, 7);
@@ -122,13 +131,44 @@ test("ANSI PST uses 32-bit NDB identifiers and page records", () => {
 
 test("OST v36 decompresses zlib-compressed context blocks", () => {
     const expected = new TextEncoder().encode("context payload");
-    const pst = new PSTInternal(makeOst2013File(expected));
+    const buffer = makeOst2013File(expected);
+    const pst = new PSTInternal(buffer);
     const actual = pst.getNodeData(33).data;
 
+    assert.equal(pst.fileType, "OST");
+    assert.equal(pst.version, 36);
+    assert.equal(pst.versionDescription, "Unicode 2013");
+    assert.equal(pst.identifierBits, 64);
+    assert.equal(pst.contextCompression, "zlib (auto-detected per context)");
     assert.deepEqual(
         new Uint8Array(actual.buffer, actual.byteOffset, actual.byteLength),
         expected,
     );
+});
+
+test("format CLI reports detected file format", () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "pst-parser-format-"));
+    const filePath = join(tempDir, "unicode.pst");
+
+    try {
+        writeFileSync(filePath, new Uint8Array(makeUnicodeFile()));
+        const output = execFileSync(
+            process.execPath,
+            [
+                fileURLToPath(new URL("../test.js", import.meta.url)),
+                "format",
+                filePath,
+            ],
+            { encoding: "utf8" },
+        );
+
+        assert.ok(output.includes("'PST'"));
+        assert.ok(output.includes("'23 (Unicode)'"));
+        assert.ok(output.includes("'64-bit'"));
+        assert.ok(output.includes("'None'"));
+    } finally {
+        rmSync(tempDir, { recursive: true, force: true });
+    }
 });
 
 test("Unicode PST uses 64-bit NDB identifiers and 512-byte pages", () => {

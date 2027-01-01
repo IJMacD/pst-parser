@@ -34,6 +34,7 @@ else {
 
     <action> and <args...> can be:
     info
+    format
     stats
     folders
     nids
@@ -70,6 +71,9 @@ try {
 
     if (action === "info") {
         printInfo(pst, pstInternal);
+    }
+    else if (action === "format") {
+        printFormat(pstInternal);
     }
     else if (action === "stats") {
         printStats(pst);
@@ -175,6 +179,8 @@ function printInfo (pst, pstInternal) {
         0x10:   "Windows Information Protection",
     };
 
+    printFormat(pstInternal, CRYPT_METHOD);
+
     const messageStore = pst.getMessageStore();
     if (messageStore) {
         const table = {
@@ -220,6 +226,29 @@ function printInfo (pst, pstInternal) {
 
         console.table(table);
     }
+}
+
+/**
+ * @param {PSTInternal} pstInternal
+ * @param {Record<number, string>} [cryptMethods]
+ */
+function printFormat(pstInternal, cryptMethods = {
+    0x00: "None",
+    0x01: "Permute",
+    0x02: "Cyclic",
+    0x10: "Windows Information Protection",
+}) {
+    const cryptMethod = cryptMethods[pstInternal.cryptMethod]
+        || `Unknown (0x${pstInternal.cryptMethod.toString(16)})`;
+
+    console.table({
+        "File type": pstInternal.fileType,
+        "Format version": `${pstInternal.version} (${pstInternal.versionDescription})`,
+        "Client version": pstInternal.clientVersion,
+        "NDB identifier width": `${pstInternal.identifierBits}-bit`,
+        "Block encryption": cryptMethod,
+        "Context compression": pstInternal.contextCompression,
+    });
 }
 
 /**
