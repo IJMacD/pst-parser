@@ -27,11 +27,12 @@ export function stringFromBuffer(buffer, byteOffset, byteLength, mode = "utf-16l
     }
     // UTF-16 values are the direct charCodes we need
     else if (mode === "utf-16le") {
+        const alignedByteLength = byteLength & ~1;
         // Uint16Array *must* start on a multiple of 2 so check if we need to
-        // copy the buffer
-        charCodes = (byteOffset % 2) ?
-            new Uint16Array(buffer.slice(byteOffset, byteOffset + byteLength)) :
-            new Uint16Array(buffer, byteOffset, byteLength / 2);
+        // copy the buffer. Ignore a trailing partial code unit.
+        charCodes = (byteOffset % 2 || alignedByteLength !== byteLength) ?
+            new Uint16Array(buffer.slice(byteOffset, byteOffset + alignedByteLength)) :
+            new Uint16Array(buffer, byteOffset, alignedByteLength / 2);
     }
     else {
         throw TypeError(`Unable to convert buffer to string using mode '${mode}'`);

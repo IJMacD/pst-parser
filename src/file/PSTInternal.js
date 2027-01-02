@@ -25,7 +25,7 @@ import { formatForVersion } from "../nbr/NDBFormat.js";
 import { unzlibSync } from "fflate";
 
 /**
- * @typedef {{ data: DataView, blockOffsets: number[] }} BlockData
+ * @typedef {{ data: DataView, blockOffsets: number[], heapBlockOffsets?: number[] }} BlockData
  */
 
 /**
@@ -386,22 +386,56 @@ export class PSTInternal {
 
         if (entry instanceof BlockEntry) {
             const offset = parseInt(entry.BREF.ib.toString());
-            const dv = new DataView(this.#buffer, this.#baseOffset + offset);
+            let dv = new DataView(
+                this.#buffer,
+                this.#baseOffset + offset,
+                entry.cb,
+            );
+            let dataSize = entry.cb;
+
+            if (
+                BREF.isInternalBID(bid) &&
+                this.#header.wVer === PSTInternal.#VER_OST_2013 &&
+                entry.cb >= 2
+            ) {
+                const bytes = new Uint8Array(
+                    dv.buffer,
+                    dv.byteOffset,
+                    dv.byteLength,
+                );
+                const cmf = bytes[0];
+                const flg = bytes[1];
+                if (
+                    (cmf & 0x0f) === 8 &&
+                    (cmf >> 4) <= 7 &&
+                    ((cmf << 8) | flg) % 31 === 0
+                ) {
+                    const decompressed = unzlibSync(bytes);
+                    dv = new DataView(
+                        decompressed.buffer,
+                        decompressed.byteOffset,
+                        decompressed.byteLength,
+                    );
+                    dataSize = Math.max(
+                        0,
+                        decompressed.byteLength - this.#format.blockTrailerSize,
+                    );
+                }
+            }
 
             if (BREF.isInternalBID(bid)) {
-                const b = new InternalBlock(dv, entry.cb, this.#format);
-
+                const b = new InternalBlock(dv, dataSize, this.#format);
                 if (b.bType === 0x01 && b.cLevel === 1) {
-                    return new XBlock(dv, entry.cb, this.#format);
+                    return new XBlock(dv, dataSize, this.#format);
                 } else if (b.bType === 0x01 && b.cLevel === 2) {
-                    return new XXBlock(dv, entry.cb, this.#format);
+                    return new XXBlock(dv, dataSize, this.#format);
                 } else if (b.bType === 0x02 && b.cLevel === 0) {
-                    return new SubnodeLeafBlock(dv, entry.cb, this.#format);
+                    return new SubnodeLeafBlock(dv, dataSize, this.#format);
                 } else if (b.bType === 0x02 && b.cLevel > 0) {
-                    return new SubnodeIntermediateBlock(dv, entry.cb, this.#format);
+                    return new SubnodeIntermediateBlock(dv, dataSize, this.#format);
                 }
             } else {
-                return new DataBlock(dv, entry.cb, this.#format);
+                return new DataBlock(dv, dataSize, this.#format);
             }
         }
 
@@ -526,30 +560,78 @@ export class PSTInternal {
      * @returns {BlockData}
      */
     #decompressContextData(data) {
-        if (this.#header.wVer !== PSTInternal.#VER_OST_2013 || data.data.byteLength < 2) {
-            return data;
+        let source = data;
+
+        if (
+            this.#format.identifierSize === 4 &&
+            this.#header.bCryptMethod === 0 &&
+            !this.#isHeapContext(source.data)
+        ) {
+            const decoded = new DataView(new ArrayBuffer(source.data.byteLength));
+            CryptPermute(source.data, source.data.byteLength, false, decoded);
+            if (this.#isHeapContext(decoded)) {
+                source = { ...source, data: decoded };
+            }
         }
 
-        const { buffer, byteOffset, byteLength } = data.data;
-        const bytes = new Uint8Array(buffer, byteOffset, byteLength);
-        const cmf = bytes[0];
-        const flg = bytes[1];
-        const isZlib =
-            (cmf & 0x0f) === 8 &&
-            (cmf >> 4) <= 7 &&
-            ((cmf << 8) | flg) % 31 === 0;
-
-        if (!isZlib) {
-            return data;
+        if (this.#header.wVer !== PSTInternal.#VER_OST_2013) {
+            return source;
         }
 
-        const decompressed = unzlibSync(bytes);
-        const bufferOut = new ArrayBuffer(decompressed.byteLength);
-        new Uint8Array(bufferOut).set(decompressed);
+        const { buffer, byteOffset, byteLength } = source.data;
+        const sourceOffsets = source.blockOffsets;
+        const decodedBlocks = [];
+        const blockOffsets = [];
+        const heapBlockOffsets = [];
+        let totalSize = 0;
+
+        for (let i = 0; i < sourceOffsets.length; i++) {
+            const start = sourceOffsets[i];
+            const end = sourceOffsets[i + 1] ?? byteLength;
+            const bytes = new Uint8Array(buffer, byteOffset + start, end - start);
+            const cmf = bytes[0];
+            const flg = bytes[1];
+            const isZlib =
+                bytes.byteLength >= 2 &&
+                (cmf & 0x0f) === 8 &&
+                (cmf >> 4) <= 7 &&
+                ((cmf << 8) | flg) % 31 === 0;
+            const decoded = isZlib ? unzlibSync(bytes) : bytes;
+
+            blockOffsets.push(totalSize);
+            for (let offset = 0; offset < decoded.byteLength; offset += 0x2000) {
+                heapBlockOffsets.push(totalSize + offset);
+            }
+            decodedBlocks.push(decoded);
+            totalSize += decoded.byteLength;
+        }
+
+        const bufferOut = new ArrayBuffer(totalSize);
+        const bytesOut = new Uint8Array(bufferOut);
+        let offset = 0;
+        for (const block of decodedBlocks) {
+            bytesOut.set(block, offset);
+            offset += block.byteLength;
+        }
+
         return {
             data: new DataView(bufferOut),
-            blockOffsets: [0],
+            blockOffsets,
+            heapBlockOffsets,
         };
+    }
+
+    /**
+     * @param {DataView} data
+     */
+    #isHeapContext(data) {
+        return (
+            data.byteLength >= 12 &&
+            data.getUint16(0, true) >= 12 &&
+            data.getUint16(0, true) <= data.byteLength &&
+            data.getUint8(2) === 0xec &&
+            [0x7c, 0xb5, 0xbc].includes(data.getUint8(3))
+        );
     }
 
     /**
@@ -589,6 +671,44 @@ export class PSTInternal {
     }
 
     /**
+     * @param {SubnodeLeafBlock | SubnodeIntermediateBlock} block
+     * @param {number} internalNid
+     */
+    #findSubnodeEntry(block, internalNid) {
+        if (block instanceof SubnodeLeafBlock) {
+            for (let i = 0; i < block.cEnt; i++) {
+                const entry = block.getChildEntry(i);
+                if (Number(entry.nid & 0xffffffffn) === internalNid) {
+                    return entry;
+                }
+            }
+            return null;
+        }
+
+        let child = null;
+        for (let i = 0; i < block.cEnt; i++) {
+            const entry = block.getChildEntry(i);
+            if ((entry.btkey & 0xffffffffn) > BigInt(internalNid)) break;
+            child = entry;
+        }
+
+        if (!child) return null;
+
+        const childBlock = this.getBlock(child.BREF.bid);
+        if (!childBlock) {
+            throw Error("Unable to find block with bid " + child.BREF.bid);
+        }
+        if (
+            !(childBlock instanceof SubnodeLeafBlock) &&
+            !(childBlock instanceof SubnodeIntermediateBlock)
+        ) {
+            throw Error("Expected SubnodeBlock");
+        }
+
+        return this.#findSubnodeEntry(childBlock, internalNid);
+    }
+
+    /**
      * @param {bigint} bidSub
      */
     #getSubNodeAccessor(bidSub) {
@@ -603,21 +723,14 @@ export class PSTInternal {
                 throw Error("Unable to find block with bid " + bidSub);
             }
 
-            if (!(block instanceof SubnodeLeafBlock)) {
-                throw Error("Expected SubnodeLeafBlock");
+            if (
+                block instanceof SubnodeLeafBlock ||
+                block instanceof SubnodeIntermediateBlock
+            ) {
+                return this.#findSubnodeEntry(block, internalNid);
             }
 
-            for (let i = 0; i < block.cEnt; i++) {
-                const e = block.getChildEntry(i);
-                const nid = parseInt((e.nid & 0xffffffffn).toString());
-                if (nid === internalNid) {
-                    return e;
-                }
-            }
-
-            // Not found
-
-            return null;
+            throw Error("Expected SubnodeBlock");
         };
 
         const getSubData = (/** @type {number} internalNid */ internalNid) => {
@@ -707,6 +820,10 @@ export class PSTInternal {
      * @param {number | bigint} nid
      */
     getTableContext(nid) {
+        if (!this.#rootNBTPage.findEntry(nid)) {
+            return null;
+        }
+
         const data = this.getNodeData(nid);
         const pstContext = this.getPSTContext(nid);
 

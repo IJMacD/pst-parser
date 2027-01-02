@@ -45,7 +45,7 @@ export class PSTFile {
         const aTc = this.#internal.getTableContext(assocContentsNid);
 
 
-        if (pc && hTc && cTc && aTc) {
+        if (pc) {
             return new Folder(this, nid, pc, hTc, cTc, aTc);
         }
 

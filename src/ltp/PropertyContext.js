@@ -101,6 +101,13 @@ export class PropertyContext extends BTreeOnHeap {
             return decodeStringValue(data);
         }
 
+        if (record.wPropType === PropertyContext.PTYPE_STRING8) {
+            if (record.dwValueHnid === 0) return "";
+
+            const data = this.#getValueData(record.dwValueHnid);
+            return decodeStringValue(data, "windows-1252");
+        }
+
         if (record.wPropType === PropertyContext.PTYPE_BINARY) {
             return this.#getValueData(record.dwValueHnid);
         }

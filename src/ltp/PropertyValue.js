@@ -3,9 +3,9 @@ import { stringFromBuffer } from "../util/stringFromBuffer.js";
 /**
  * @param {DataView} data
  */
-export function decodeStringValue (data) {
+export function decodeStringValue (data, mode = "utf-16le") {
     const { buffer, byteOffset, byteLength } = data;
-    return stringFromBuffer(buffer, byteOffset, byteLength);
+    return stringFromBuffer(buffer, byteOffset, byteLength, mode);
 }
 
 /**

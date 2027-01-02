@@ -22,7 +22,7 @@ export class HeapNode {
      */
     constructor (data) {
         this.#dv = data.data;
-        this.#blockOffsets = data.blockOffsets;
+        this.#blockOffsets = data.heapBlockOffsets || data.blockOffsets;
     }
 
     /**

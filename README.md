@@ -7,9 +7,9 @@ NDB layout readers, and handles the 4-KiB page layout used by OST v36. OST v36
 context blocks compressed with zlib are decompressed before LTP parsing. Other
 OST generations and newer PST versions are not currently guaranteed.
 
-The bundled ANSI v14 sample currently verifies header parsing only: its root
-B-tree pages report zero entries, so it does not provide end-to-end content
-validation for ANSI files.
+The bundled ANSI v14 sample provides limited end-to-end coverage (five folders
+and one message), so ANSI support remains less exercised than Unicode PST/OST
+support.
 
 ## Usage
 

@@ -192,6 +192,14 @@ export class TableContext extends HeapNode {
                 return decodeStringValue(this.#getCellValueData(cellData));
             }
 
+            if (columnDesc.dataType === PropertyContext.PTYPE_STRING8) {
+                if (cellData === 0 || cellData === 0n) return "";
+                return decodeStringValue(
+                    this.#getCellValueData(cellData),
+                    "windows-1252",
+                );
+            }
+
             if (columnDesc.dataType === PropertyContext.PTYPE_MULTIPLE_STRING) {
                 if (cellData === 0 || cellData === 0n) return [];
                 return decodeMultipleStringValue(this.#getCellValueData(cellData));

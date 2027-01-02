@@ -20,9 +20,9 @@ export class Folder {
      * @param {import("..").PSTFile} file
      * @param {number} nid
      * @param {PropertyContext} pc
-     * @param {import("../ltp/TableContext").TableContext} hTC
-     * @param {import("../ltp/TableContext").TableContext} cTC
-     * @param {import("../ltp/TableContext").TableContext} aTC
+     * @param {import("../ltp/TableContext").TableContext | null} hTC
+     * @param {import("../ltp/TableContext").TableContext | null} cTC
+     * @param {import("../ltp/TableContext").TableContext | null} aTC
      */
     constructor (file, nid, pc, hTC, cTC, aTC) {
         this.#file = file;
@@ -34,6 +34,8 @@ export class Folder {
     }
 
     getSubFolderEntries () {
+        if (!this.#hTC) return [];
+
         return Array.from({length: this.#hTC.recordCount}).map((_,i) => {
             const props = this.#hTC.getAllRowProperties(i);
 
@@ -46,6 +48,8 @@ export class Folder {
     }
 
     getContents (start = 0, end = this.contentCount) {
+        if (!this.#cTC) return [];
+
         const keys = this.#cTC.rowIndexKeys;
 
         const out = [];
